@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>圣诞树 · 粒子光影</title>
+  <style>
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; background: #010108;
+      font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    canvas { display: block; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .hint {
+      position: fixed; left: 50%; bottom: 25px; transform: translateX(-50%);
+      color: rgba(150, 165, 255, 0.5); font-size: 13px; letter-spacing: 5px;
+      white-space: nowrap; pointer-events: none; user-select: none;
+      text-shadow: 0 0 15px rgba(100, 110, 255, 0.8); animation: hintBreath 4s ease-in-out infinite;
+    }
+    @keyframes hintBreath { 0%, 100% { opacity: 0.3; } 50% { opacity: 0.9; } }
+  </style>
+</head>
+<body>
+<div class="hint">鼠标拖拽旋转视角 · 滚轮缩放</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// --- 配置参数 ---
+const TREE_HEIGHT = 42;
+const BASE_RADIUS = 16;
+const PARTICLE_COUNT = 15000; 
+const SNOW_COUNT = 1200;
+const BALL_COUNT = 150;       
+const RIBBON_COUNT = 2500;    
+
+// 文案库 —— 可自由增删
+const LOVE_TEXTS = [
+  "I love you", "I like you", "Please stay with me",
+  "Je t'aime", "Tu me plais", "Reste avec moi",
+  "请嫁给我,我爱你，我喜欢你，我中意你",
+  "Te amo", "Me gustas", "Quédate conmigo",
+  "Ti amo", "Mi piaci", "Resta con me",
+  "Ich liebe dich", "Ich mag dich", "Bleib bei mir",
+  "Eu te amo", "Eu gosto de você", "Fica comigo",
+  "Я тебя люблю", "Ты мне нравишься", "Останься со мной",
+  "愛してる", "好きです", "そばにいて",
+  "사랑해", "좋아해요", "내 곁에 있어줘",
+  "أحبك", "أنا معجب بك", "ابقَ معي",
+  "मैं तुमसे प्यार करता हूँ", "मुझे तुम पसंद हो", "मेरे साथ रहो",
+  "আমি তোমাকে ভালোবাসি", "আমি তোমাকে পছন্দ করি", "আমার সাথে থাকো",
+  "ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ", "ਮੈਨੂੰ ਤੂੰ ਪਸੰਦ ਹੈਂ", "ਮੇਰੇ ਨਾਲ ਰਹਿ",
+  "Aku tresna sliramu", "Aku seneng karo kowe", "Tetep karo aku",
+  "Anh yêu em", "Anh thích em", "Ở bên anh nhé",
+  "నేను నిన్ను ప్రేమిస్తున్నాను", "నేను నిన్ను ఇష్టపడతాను", "నాతో ఉండు",
+  "माझं तुझ्यावर प्रेम आहे", "मला तू आवडतोस", "माझ्यासोबत राहा",
+  "நான் உன்னை காதலிக்கிறேன்", "நான் உன்னை விரும்புகிறேன்", "என்னுடன் இரு",
+  "Seni seviyorum", "Senden hoşlanıyorum", "Benimle kal",
+  "میں تم سے پیار کرتا ہوں", "مجھے تم پسند ہو", "میرے ساتھ رہو",
+  "હું તને પ્રેમ કરું છું", "મને તું ગમે છે", "મારી સાથે રહે",
+  "Kocham cię", "Lubię cię", "Zostań ze mną",
+  "Я тебе кохаю", "Ти мені подобаєшся", "Залишись зі мною",
+  "دوستت دارم", "ازت خوشم میاد", "پیشم بمون",
+  "ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു", "ഞാൻ നിന്നെ ഇഷ്ടപ്പെടുന്നു", "എന്നോടൊപ്പം ഇരിക്കൂ",
+  "ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ", "ನಾನು ನಿನ್ನನ್ನು ಇಷ್ಟಪಡುತ್ತೇನೆ", "ನನ್ನೊಂದಿಗೆ ಇರು",
+  "ମୁଁ ତୁମକୁ ଭଲପାଏ", "ମୁଁ ତୁମକୁ ପସନ୍ଦ କରେ", "ମୋ ସାଥିରେ ରୁହ",
+  "ငါနင့်ကိုချစ်တယ်", "ငါနင့်ကိုသဘောကျတယ်", "ငါနဲ့အတူနေပါ",
+  "ฉันรักคุณ", "ฉันชอบคุณ", "อยู่กับฉันนะ",
+  "ខ្ញុំស្រលាញ់អ្នក", "ខ្ញុំចូលចិត្តអ្នក", "នៅជាមួយខ្ញុំ",
+  "ຂ້ອຍຮັກເຈົ້າ", "ຂ້ອຍມັກເຈົ້າ", "ຢູ່ນຳກັນ",
+  "म तिमीलाई माया गर्छु", "मलाई तिमी मन पर्छ", "मसँग बस",
+  "මම ඔයාට ආදරෙයි", "මට ඔයාව කැමතියි", "මාත් එක්ක ඉන්න",
+  "Ngiyakuthanda", "Ngiyakuthakazela", "Hlala nami",
+  "Ek is lief vir jou", "Ek hou van jou", "Bly by my",
+  "Nakupenda", "Ninakupenda", "Kaa nami",
+  "Ina sonka", "Ina sonki", "Kasance tare da ni",
+  "Mo nifẹ rẹ", "Mo fẹràn rẹ", "Dúró pẹlu mi",
+  "Ahụrụ m gị n'anya", "Mmasị gị na-adọ m", "Nọnyere m",
+  "እወድሃለሁ", "እወድሻለሁ", "አብረኝ ኑር",
+  "Waan ku jeclahay", "Waan ku helaa", "Ila joog",
+  "Mahal kita", "Gusto kita", "Samahan mo ako",
+  "Saya cintakan awak", "Saya suka awak", "Duduklah dengan saya",
+  "Aku cinta kamu", "Aku suka kamu", "Tetaplah di sini",
+  "Мен сені сүйемін", "Мен сені жақсы көремін", "Менімен қал",
+  "Men seni sevaman", "Men seni yoqtiraman", "Men bilan qol",
+  "Səni sevirəm", "Səni bəyənirəm", "Mənimlə qal",
+  "მე შენ მიყვარხარ", "შენ მომწონხარ", "ჩემთან დარჩი",
+  "Ես քեզ սիրում եմ", "Դու ինձ դուր ես գալիս", "Մնա ինձ հետ",
+  "אני אוהב אותך", "אני מחבב אותך", "תישארי איתי",
+  "Σ'αγαπώ", "Μου αρέσεις", "Μείνε μαζί μου",
+  "Jag älskar dig", "Jag gillar dig", "Stanna hos mig",
+  "Jeg elsker deg", "Jeg liker deg", "Bli hos meg",
+  "Jeg elsker dig", "Jeg kan lide dig", "Bliv hos mig",
+  "Rakastan sinua", "Pidän sinusta", "Jää luokseni",
+  "Ég elska þig", "Mér líkar við þig", "Vertu hjá mér",
+  "Miluji tě", "Mám tě rád", "Zůstaň se mnou",
+  "Ľúbim ťa", "Páčiš sa mi", "Zostaň so mnou",
+  "Szeretlek", "Tetszel nekem", "Maradj velem",
+  "Te iubesc", "Îmi placi", "Rămâi cu mine",
+  "Обичам те", "Харесвам те", "Бъди с мен",
+  "Волим те", "Свиђаш ми се", "Остани са мном",
+  "Volim te", "Sviđaš mi se", "Ostani sa mnom",
+  "Ljubim te", "Všeč si mi", "Ostani z mano",
+  "Aš tave myliu", "Tu man patinki", "Lik su manimi",
+  "Es tevi mīlu", "Tu man patīc", "Paliec ar mani",
+  "Ma armastan sind", "Sa meeldid mulle", "Jää minu juurde",
+  "Я цябе кахаю", "Ты мне падабаешся", "Застанься са мной",
+  "Rwy'n dy garu di", "Rwy'n hoffi ti", "Aros gyda mi",
+  "Is breá liom tú", "Is maith liom thú", "Fan liom",
+  "Tha gaol agam ort", "'S toigh leam thu", "Fuirich còmhla rium",
+  "Maite zaitut", "Gustatzen zaitut", "Nirekin geratu",
+  "T'estimo", "M'agrades", "Queda't amb mi",
+  "Quérote", "Gústame", "Queda comigo",
+  "Mi amas vin", "Vi plaĉas al mi", "Restu kun mi",
+  "Te amo", "Tu mihi places", "Mane mecum",
+  "Aloha au ia ʻoe", "Makemake au iā ʻoe", "E noho pū me aʻu",
+  "Kei te aroha au ki a koe", "He pai ki ahau koe", "Noho mai ki ahau",
+  "Munayki", "Qamqa allinmi kanki", "Qayllaypi qallariy",
+  "Nimitztlazohtla", "Nimitztlazohtla", "Nika nimitztlazohtla",
+  "Ou te alofa ia te oe", "Ou te fiafia ia te oe", "Nofo ma a'u",
+  "ʻOku ou ʻofa ʻia koe", "ʻOku ou saiʻia ʻia koe", "Noa maʻu",
+  "Au domoni iko", "Au taleitaki iko", "Tiko vata kei au",
+  "'Ofa atu", "'Alofa ia te oe", "No'fo 'i heni",
+  "Ndiyakuthanda", "Ndiyakuthanda", "Hlala nam",
+  "Ke a go rata", "Ke a go rata", "Nna le nna",
+  "Kea u rata", "Kea u rata", "Dula le nna",
+  "እየፍቀርኩኺ እየ", "እየፍቀርኩኺ እየ", "ምሳይ ጽንሒ",
+  "Sin jaalladha", "Sin jaalladha", "Narra turaa",
+  "Ndagukunda", "Ndagukunda", "Guma nanjye",
+  "Nalingi yo", "Nalingi yo", "Zala pembeni na ngai",
+  "Muningi nge", "Muningi nge", "Vanda ti mono"
+];
+
+// --- 场景初始化 ---
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x010108, 0.0025);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 500);
+camera.position.set(0, 25, 85);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ReinhardToneMapping;
+renderer.toneMappingExposure = 0.8; 
+document.body.appendChild(renderer.domElement);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.4, 0.85);
+composer.addPass(bloom);
+
+// 轨道控制器（仅鼠标/触摸）
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 20, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.5;
+controls.minDistance = 10;
+controls.maxDistance = 150;
+controls.enablePan = false;
+
+const clock = new THREE.Clock();
+
+// --- 纹理生成 ---
+function makeRadialTexture(stops, size = 128) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext('2d');
+  const g = c.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [p, color] of stops) g.addColorStop(p, color);
+  c.fillStyle = g; c.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  return tex;
+}
+
+const dotTexture = makeRadialTexture([
+  [0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.85)'],
+  [0.7, 'rgba(255,255,255,0.15)'], [1, 'rgba(255,255,255,0)']
+]);
+
+const softGlow = makeRadialTexture([
+  [0, 'rgba(255,255,255,0.8)'], [0.3, 'rgba(200,210,255,0.3)'], 
+  [0.65, 'rgba(150,160,255,0.05)'], [1, 'rgba(120,130,255,0)']
+]);
+
+// --- 宇宙星空背景 ---
+const starCount = 2000;
+const starGeo = new THREE.BufferGeometry();
+const starPos = new Float32Array(starCount * 3);
+const starCol = new Float32Array(starCount * 3);
+const color = new THREE.Color();
+for (let i = 0; i < starCount; i++) {
+  const r = 120 + Math.random() * 200;
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.acos((Math.random() - 0.5) * 2);
+  starPos[i*3] = Math.sin(phi) * Math.cos(theta) * r;
+  starPos[i*3+1] = Math.abs(Math.sin(phi) * Math.sin(theta)) * r * 0.6;
+  starPos[i*3+2] = Math.cos(phi) * r;
+  color.setHSL(0.6 + Math.random() * 0.2, 0.5, 0.5 + Math.random() * 0.5);
+  starCol[i*3] = color.r; starCol[i*3+1] = color.g; starCol[i*3+2] = color.b;
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+const starfield = new THREE.Points(starGeo, new THREE.PointsMaterial({
+  size: 0.8, map: softGlow, vertexColors: true, blending: THREE.AdditiveBlending,
+  depthWrite: false, transparent: true, opacity: 0.6
+}));
+scene.add(starfield);
+
+// --- 树身生成 ---
+const treeGroup = new THREE.Group();
+scene.add(treeGroup);
+
+const positions = new Float32Array(PARTICLE_COUNT * 3);
+const colors = new Float32Array(PARTICLE_COUNT * 3);
+const basePos = new Float32Array(PARTICLE_COUNT * 3);
+const phases = new Float32Array(PARTICLE_COUNT);
+
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  const i3 = i * 3;
+  const t = Math.pow(Math.random(), 0.7);
+  const y = t * TREE_HEIGHT;
+  
+  const layer = Math.floor(t * 12); 
+  const layerOffset = (layer % 2 === 0) ? 1.05 : 0.85; 
+  const baseRing = (BASE_RADIUS * (1 - t) + 0.5);
+  const noise = Math.sin(t * 30) * 0.2 + Math.sin(t * 80) * 0.1;
+  const r = baseRing * (layerOffset + noise) * (0.2 + Math.random() * 0.8);
+  
+  const angle = Math.random() * Math.PI * 2;
+  const x = Math.cos(angle) * r;
+  const z = Math.sin(angle) * r;
+  
+  const droop = (r / BASE_RADIUS) * 2.0 * Math.random();
+  const finalY = y - droop;
+
+  basePos[i3] = x; basePos[i3+1] = finalY; basePos[i3+2] = z;
+  positions[i3] = x; positions[i3+1] = finalY; positions[i3+2] = z;
+  phases[i] = Math.random() * Math.PI * 2;
+  
+  let h = 0.55 + t * 0.2; 
+  if (t > 0.8) h = 0.8 + (t - 0.8) * 0.5; 
+  const s = 0.85 + Math.random() * 0.15;
+  const l = 0.2 + t * 0.2 + Math.random() * 0.1; 
+  color.setHSL(h, s, l);
+  colors[i3] = color.r; colors[i3+1] = color.g; colors[i3+2] = color.b;
+}
+
+const treeGeo = new THREE.BufferGeometry();
+treeGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+treeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+const treeMat = new THREE.PointsMaterial({
+  size: 0.55, map: dotTexture, vertexColors: true, blending: THREE.AdditiveBlending,
+  depthWrite: false, transparent: true, opacity: 0.85, sizeAttenuation: true
+});
+treeGroup.add(new THREE.Points(treeGeo, treeMat));
+
+// --- 装饰球 ---
+const ballGeo = new THREE.SphereGeometry(1, 16, 16);
+const balls = [];
+const ballColors = [0x4a7fe0, 0x7a5fdd, 0x3fbcdd, 0xcc66bb, 0x5a4de0, 0x33aacc, 0xffaa88];
+for (let i = 0; i < BALL_COUNT; i++) {
+  const t = Math.pow(Math.random(), 0.75) * 0.95;
+  const y = t * TREE_HEIGHT - (1-t)*2;
+  const ring = (BASE_RADIUS * (1 - t) + 0.6) * (0.85 + Math.random() * 0.15);
+  const a = Math.random() * Math.PI * 2;
+  const size = 0.25 + Math.random() * 0.45;
+  
+  const mat = new THREE.MeshBasicMaterial({
+    color: ballColors[i % ballColors.length], transparent: true, opacity: 0.6, 
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const mesh = new THREE.Mesh(ballGeo, mat);
+  mesh.position.set(Math.cos(a) * ring, y, Math.sin(a) * ring);
+  mesh.scale.setScalar(size);
+  mesh.userData = { baseScale: size, phase: Math.random() * Math.PI * 2 };
+  treeGroup.add(mesh); balls.push(mesh);
+}
+
+// --- 螺旋彩带 ---
+const ribbonPos = new Float32Array(RIBBON_COUNT * 3);
+const ribbonColors = new Float32Array(RIBBON_COUNT * 3);
+const ribbonPhases = new Float32Array(RIBBON_COUNT);
+for (let i = 0; i < RIBBON_COUNT; i++) {
+  const i3 = i * 3, t = i / RIBBON_COUNT;
+  const y = t * (TREE_HEIGHT - 3) + 0.5;
+  const angle = t * 12 * Math.PI * 2; 
+  const radius = (BASE_RADIUS * (1 - t) + 0.8) * 1.05;
+  ribbonPos[i3] = Math.cos(angle) * radius; 
+  ribbonPos[i3+1] = y + Math.sin(angle*3)*0.5; 
+  ribbonPos[i3+2] = Math.sin(angle) * radius;
+  ribbonPhases[i] = Math.random() * Math.PI * 2;
+  
+  color.setHSL(0.7 + Math.random() * 0.15, 0.9, 0.4 + Math.random() * 0.15); 
+  ribbonColors[i3] = color.r; ribbonColors[i3+1] = color.g; ribbonColors[i3+2] = color.b;
+}
+const ribbonGeo = new THREE.BufferGeometry();
+ribbonGeo.setAttribute('position', new THREE.BufferAttribute(ribbonPos, 3));
+ribbonGeo.setAttribute('color', new THREE.BufferAttribute(ribbonColors, 3));
+treeGroup.add(new THREE.Points(ribbonGeo, new THREE.PointsMaterial({
+  size: 0.4, map: dotTexture, vertexColors: true, blending: THREE.AdditiveBlending,
+  depthWrite: false, transparent: true, opacity: 0.8, sizeAttenuation: true
+})));
+
+// --- 树顶星星 ---
+const starGroup = new THREE.Group();
+starGroup.position.set(0, TREE_HEIGHT + 2, 0);
+treeGroup.add(starGroup);
+
+const starCore = new THREE.Mesh(
+  new THREE.OctahedronGeometry(1.2, 0),
+  new THREE.MeshBasicMaterial({ color: 0x88aaff, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending })
+);
+starGroup.add(starCore);
+
+const starWire = new THREE.Mesh(
+  new THREE.IcosahedronGeometry(2.2, 0),
+  new THREE.MeshBasicMaterial({ color: 0xaabbff, wireframe: true, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending })
+);
+starGroup.add(starWire);
+
+const glowMat = new THREE.SpriteMaterial({
+  map: softGlow, color: 0x66aaff, transparent: true,
+  blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.4
+});
+const starGlow = new THREE.Sprite(glowMat);
+starGlow.scale.set(12, 12, 1); 
+starGroup.add(starGlow);
+
+// 底部光源
+const groundGlow = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshBasicMaterial({
+  map: softGlow, color: 0x4a3cd0, transparent: true, opacity: 0.2,
+  blending: THREE.AdditiveBlending, depthWrite: false
+}));
+groundGlow.rotation.x = -Math.PI / 2; groundGlow.position.y = -0.8;
+scene.add(groundGlow);
+
+// --- 文字环 ---
+function createTextSprite(text) {
+  const fontSize = 56;
+  const fontStr = '600 ' + fontSize + 'px "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans", sans-serif';
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = fontStr;
+  const textWidth = probe.measureText(text).width;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(textWidth + 60);
+  canvas.height = Math.ceil(fontSize * 1.5);
+  const c = canvas.getContext('2d');
+  c.font = fontStr; c.textAlign = 'center'; c.textBaseline = 'middle';
+  
+  const grad = c.createLinearGradient(0, 0, canvas.width, 0);
+  grad.addColorStop(0, '#88aaff'); grad.addColorStop(0.5, '#bb88ff'); grad.addColorStop(1, '#77ddff');
+  c.shadowColor = 'rgba(140,120,255,0.8)'; c.shadowBlur = 15;
+  c.fillStyle = grad;
+  c.fillText(text, canvas.width / 2, canvas.height / 2);
+  
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({
+    map: tex, transparent: true, blending: THREE.AdditiveBlending,
+    depthTest: false, depthWrite: false, opacity: 0
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.renderOrder = 999;
+  
+  const targetH = 1.15, maxW = 7;
+  let w = targetH * (canvas.width / canvas.height), h = targetH;
+  if (w > maxW) { w = maxW; h = w * (canvas.height / canvas.width); }
+  sprite.scale.set(w, h, 1);
+  return sprite;
+}
+
+const textGroup = new THREE.Group(); scene.add(textGroup);
+const textSprites = [];
+
+const TOTAL_TEXTS = LOVE_TEXTS.length;
+LOVE_TEXTS.forEach((text, i) => {
+if (i <= 30 ){
+  const sprite = createTextSprite(text);
+  const t01 = i / TOTAL_TEXTS;
+  const y = 4 + t01 * (TREE_HEIGHT - 4);
+  const ringMax = BASE_RADIUS * (1 - t01) * 0.9 + 2;
+  
+  // 三层交错的半径，形成光晕外扩层次感
+  const layerOffset = (i % 3) * 4;
+  const radius = ringMax + 7 + layerOffset + Math.random() * 3; 
+  const angle = i * 2.399963 + t01 * Math.PI * 2; 
+  
+  sprite.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+  sprite.userData = {
+    baseY: y, phase: Math.random() * Math.PI * 2,
+    speed: 0.3 + Math.random() * 0.3, amp: 0.4 + Math.random() * 0.6, opacity: 0
+  };
+  textGroup.add(sprite); textSprites.push(sprite);
+  }
+});
+
+// --- 飘雪 ---
+const snowPos = new Float32Array(SNOW_COUNT * 3);
+const snowVel = new Float32Array(SNOW_COUNT);
+for (let i = 0; i < SNOW_COUNT; i++) {
+  const i3 = i * 3;
+  snowPos[i3] = (Math.random() - 0.5) * 160; snowPos[i3 + 1] = Math.random() * 120;
+  snowPos[i3 + 2] = (Math.random() - 0.5) * 160; snowVel[i] = 1.0 + Math.random() * 3.0;
+}
+const snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+scene.add(new THREE.Points(snowGeo, new THREE.PointsMaterial({
+  color: 0x99bbee, size: 0.3, map: dotTexture, blending: THREE.AdditiveBlending,
+  depthWrite: false, transparent: true, opacity: 0.4, sizeAttenuation: true
+})));
+
+// --- 渲染循环（不再依赖手势） ---
+function animate() {
+  const delta = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  // 更新控制器（含自动旋转）
+  controls.update();
+
+  // 树自身的缓慢自转（不与相机联动）
+  treeGroup.rotation.y += delta * 0.1;
+  textGroup.rotation.y -= delta * 0.05;
+
+  // 粒子动态（自然微动）
+  const tp = treeGeo.attributes.position.array;
+  const explode = 0.0; // 无手势，无爆散
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const i3 = i * 3, ph = phases[i];
+    const jx = Math.sin(t * 0.8 + ph) * 0.08;
+    const jy = Math.sin(t * 1.1 + ph) * 0.06;
+    const jz = Math.cos(t * 0.9 + ph * 1.3) * 0.08;
+    
+    const dx = basePos[i3] / BASE_RADIUS * explode;
+    const dy = basePos[i3+1] / TREE_HEIGHT * explode * 0.5;
+    const dz = basePos[i3+2] / BASE_RADIUS * explode;
+
+    tp[i3] = basePos[i3] + jx + dx;
+    tp[i3+1] = basePos[i3+1] + jy + dy;
+    tp[i3+2] = basePos[i3+2] + jz + dz;
+  }
+  treeGeo.attributes.position.needsUpdate = true;
+
+  // 树顶星星
+  starCore.rotation.y += delta * 1.5;
+  starCore.rotation.x += delta * 0.8;
+  starWire.rotation.y -= delta * 0.6;
+  starWire.rotation.z += delta * 0.4;
+  
+  const ss = 12 + Math.sin(t * 3.0) * 1.5; 
+  starGlow.scale.set(ss, ss, 1);
+  starGlow.material.rotation = t * 0.3;
+
+  // 装饰球呼吸
+  for (let i = 0; i < balls.length; i++) {
+    const b = balls[i], u = b.userData;
+    b.scale.setScalar(u.baseScale * (1 + Math.sin(t * 2.5 + u.phase) * 0.3));
+    b.material.opacity = 0.5 + 0.25 * Math.sin(t * 2.0 + u.phase);
+  }
+
+  // 文字浮动（无手势，固定基础透明度）
+  for (let i = 0; i < textSprites.length; i++) {
+    const s = textSprites[i], u = s.userData;
+    s.position.y = u.baseY + Math.sin(t * u.speed + u.phase) * u.amp;
+    const baseTarget = 0.35; // 固定透明度
+    const flicker = 0.8 + 0.2 * Math.sin(t * 2.0 + u.phase);
+    u.opacity += (baseTarget - u.opacity) * 0.1;
+    s.material.opacity = u.opacity * flicker;
+  }
+
+  // 飘雪
+  const sp = snowGeo.attributes.position.array;
+  for (let i = 0; i < SNOW_COUNT; i++) {
+    const i3 = i * 3;
+    sp[i3+1] -= snowVel[i] * delta;
+    sp[i3] += Math.sin(t * 0.6 + i * 0.7) * delta * 0.5;
+    if (sp[i3+1] < -10) {
+      sp[i3] = (Math.random() - 0.5) * 160; 
+      sp[i3+1] = 120 + Math.random() * 20;
+      sp[i3+2] = (Math.random() - 0.5) * 160;
+    }
+  }
+  snowGeo.attributes.position.needsUpdate = true;
+
+  composer.render();
+  requestAnimationFrame(animate);
+}
+
+animate();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
